@@ -16,6 +16,8 @@ IMAGE_QUALITY: 80
 IMAGE_MAX_DIMENSION: 1200
 IMAGE_QUALITY_THUMB: 80
 IMAGE_MAX_DIMENSION_THUMB: 600
+ai_observatory_url: ""
+ai_observatory_api_key: ""
 ```
 
 ### `port`
@@ -66,6 +68,12 @@ Model used only for the book ISBN web-search fallback when Open Library does not
 
 Default: `gpt-4o-mini`
 
+### `ai_observatory_url` / `ai_observatory_api_key`
+
+Optional dual-write of live OpenAI usage to [AI Usage Observatory](https://github.com/NikolausStoll/ai-usage-observatory).
+
+Mapped to `AI_OBSERVATORY_URL` and `AI_OBSERVATORY_API_KEY`. Leave empty to disable. Failures never block recommendations or book preparation. There is no historical backfill: Media Library has no local token-usage table, so only new AI calls are reported.
+
 ### Book cover image options
 
 Book covers imported from a URL or local file upload are stored locally as WebP files without changing the aspect ratio. The app stores an original image and, for images larger than the thumbnail maximum dimension, a separate thumbnail. Smaller images reuse the same WebP file for both paths.
@@ -78,7 +86,7 @@ Book covers imported from a URL or local file upload are stored locally as WebP 
 ## Runtime Behavior
 
 - The add-on reads Home Assistant options from `/data/options.json` in `docker/entrypoint.js`.
-- The entrypoint exports `PORT`, `DB_PATH`, `STATIC_DIR`, `TMDB_API_KEY`, `AI_API_KEY`, `AI_MODEL`, `BOOK_PREP_WEB_SEARCH_MODEL`, and book-cover image settings before starting `node backend/src/index.js`.
+- The entrypoint exports `PORT`, `DB_PATH`, `STATIC_DIR`, `TMDB_API_KEY`, `AI_API_KEY`, `AI_MODEL`, `BOOK_PREP_WEB_SEARCH_MODEL`, `AI_OBSERVATORY_URL`, `AI_OBSERVATORY_API_KEY`, and book-cover image settings before starting `node backend/src/index.js`.
 - The backend serves all API routes under `/api`.
 - The frontend uses relative `/api` calls, so no browser-side API URL needs to be configured.
 - Static assets are served from `static_dir` when `index.html` exists there.

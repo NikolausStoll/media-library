@@ -54,6 +54,7 @@ The AI assistant supports games, movies, and series.
 - Series prompts can include preferred episode length.
 - Movie and series `What's Next` can restrict candidates to streaming-available items.
 - Without `AI_API_KEY`, the backend returns a simple deterministic fallback from available context.
+- When `AI_OBSERVATORY_URL` and `AI_OBSERVATORY_API_KEY` are set, OpenAI recommendation and book-prepare calls report usage fire-and-forget to [AI Usage Observatory](https://github.com/NikolausStoll/ai-usage-observatory). Empty values disable reporting.
 
 ### Admin Backup Scope
 
@@ -116,6 +117,8 @@ TMDB_API_KEY=
 AI_API_KEY=
 AI_MODEL=gpt-4o-mini
 BOOK_PREP_WEB_SEARCH_MODEL=gpt-4o-mini
+AI_OBSERVATORY_URL=
+AI_OBSERVATORY_API_KEY=
 DB_PATH=backend.db
 STATIC_DIR=dist
 ```

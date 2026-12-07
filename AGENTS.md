@@ -12,7 +12,7 @@ This is the source of truth for AI assistants working in this repository. Keep i
 - Local dev frontend: Vite on `localhost:5173`.
 - Local dev backend: `npm run dev:backend`, should use `PORT=8099` because `vite.config.js` proxies `/api` to `http://localhost:8099`.
 - Container/Home Assistant backend: defaults to `PORT=8099`, `DB_PATH=/data/backend.db`, `STATIC_DIR=/app/public`.
-- Current package/add-on version: `1.27.8`.
+- Current package/add-on version: `1.27.10`.
 
 ## High-Level Features
 
@@ -21,7 +21,7 @@ This is the source of truth for AI assistants working in this repository. Keep i
 - Movies: TMDB metadata, DE/EN data handling, German release/certification/provider data, videos/trailers, watchlist queue.
 - Series: TMDB metadata plus episode list cache, per-episode watched progress, progress summary, season bulk toggles.
 - Shared: separate Next queues per media type, user ratings, completion dates, `lastTouched`, search/filter/sort, grid/list/density settings, dark mode.
-- AI assistant: available for games, movies, and series; supports `whats-next` and `new-recommendation`; falls back locally when `AI_API_KEY` is missing. **Currently under review — the sidebar button is commented out in `GameFilters.vue`, `MovieList.vue`, and `SeriesList.vue`; all backend routes and the `AiAssistant.vue` component remain in place.**
+- AI assistant: available for games, movies, and series; supports `whats-next` and `new-recommendation`; falls back locally when `AI_API_KEY` is missing. **Currently under review — the sidebar button is commented out in `GameFilters.vue`, `MovieList.vue`, and `SeriesList.vue`; all backend routes and the `AiAssistant.vue` component remain in place.** When `AI_OBSERVATORY_URL` and `AI_OBSERVATORY_API_KEY` are set, recommendation and book-prepare OpenAI calls dual-write fire-and-forget events via `@nikolausstoll/ai-observatory-client` (`backend/src/services/aiObservatoryService.js`). Missing config is a no-op; Observatory failures never block app flows. There is no local `ai_token_usage` table and no historical backfill.
 - Admin page: JSON export/import of user-owned library state, HLTB/TMDB cache clearing, bulk game import.
 
 ## Important Commands
@@ -47,7 +47,7 @@ Backend-only script:
 cd backend
 npm start
 npm run dev
-npm test                 # node ./tests/ai.test.js, not Vitest
+npm test                 # node:test backend suites, not Vitest
 ```
 
 Docker:
@@ -71,6 +71,8 @@ TMDB_API_KEY=MY_TMDB_API_KEY
 AI_API_KEY=MY_OPEN_AI_API_KEY
 AI_MODEL=gpt-4o-mini
 BOOK_PREP_WEB_SEARCH_MODEL=gpt-4o-mini
+AI_OBSERVATORY_URL=
+AI_OBSERVATORY_API_KEY=
 DB_PATH=backend.db
 STATIC_DIR=/app/public
 IMAGE_QUALITY=80
@@ -97,7 +99,7 @@ STATIC_DIR=/app/public
 NODE_ENV=production
 ```
 
-Home Assistant options are read from `/data/options.json` by `docker/entrypoint.js`, not by a `run.sh` script. `config.yaml` exposes `AI_MODEL` and `BOOK_PREP_WEB_SEARCH_MODEL`, and the entrypoint exports them to the backend.
+Home Assistant options are read from `/data/options.json` by `docker/entrypoint.js`, not by a `run.sh` script. `config.yaml` exposes `AI_MODEL`, `BOOK_PREP_WEB_SEARCH_MODEL`, `ai_observatory_url`, and `ai_observatory_api_key`, and the entrypoint exports them to the backend.
 
 ## Repository Structure
 
@@ -337,6 +339,8 @@ Request:
 
 AI currently does not support book recommendations in the UI. Book metadata preparation is implemented separately via `/api/books/prepare`: it answers "prepare editable fields for this ISBN", while future book recommendations should answer "what should I read next".
 
+Recommendation and book-prepare OpenAI calls report to AI Usage Observatory when configured (`backend/src/services/aiObservatoryService.js`). usage_kind maps to feature/operation, with `promptId`/`promptVersion` from `backend/src/constants/promptRegistry.js`. Book events use ISBN as `subjectId` and the draft title as `subjectLabel`.
+
 ### Admin: `/api/admin`
 
 ```text
@@ -521,6 +525,8 @@ Rules:
 - TMDB metadata service uses German and English data together; avoid simplifying it to one locale.
 - Series runtime may be computed from episode runtimes when TMDB series runtime is missing.
 - `AI_MODEL` defaults to `gpt-4o-mini`; `BOOK_PREP_WEB_SEARCH_MODEL` defaults to `gpt-4o-mini` for sparse Open Library ISBN fallback; `AI_API_KEY` is optional and missing keys should not break app startup.
+- Optional Observatory reporting uses `AI_OBSERVATORY_URL` / `AI_OBSERVATORY_API_KEY` (add-on: `ai_observatory_url` / `ai_observatory_api_key`). Both must be set; otherwise `reportAiUsageToObservatory` is a no-op.
+- **Prompt versioning (Observatory):** Each AI prompt has a stable `promptId` and a monotonic integer `promptVersion` in `backend/src/constants/promptRegistry.js`. Live dual-write sets `applicationVersion` (backend `package.json` version), `promptId`, and `promptVersion` on every event. **Whenever you change prompt wording**, bump that kind’s `promptVersion` by 1 in the same commit.
 - `TMDB_API_KEY` is optional for startup but required for useful movie/series metadata.
 - Watch/Read/Play Next auto-removal should happen when leaving backlog/watchlist states.
 - For Vue reactivity, replace Sets/arrays when needed rather than mutating silently.

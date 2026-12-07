@@ -1,14 +1,15 @@
 {
   "name": "backend-api",
-  "version": "1.27.9",
+  "version": "1.27.10",
   "type": "module",
   "scripts": {
     "start": "node src/index.js",
     "dev": "nodemon src/index.js",
-    "test": "node ./tests/ai.test.js && node --test ./tests/dnbService.test.js",
+    "test": "node ./tests/ai.test.js && node --test --test-concurrency=1 ./tests/**/*.test.js",
     "probe:books": "node ./scripts/probeBookProviders.js"
   },
   "dependencies": {
+    "@nikolausstoll/ai-observatory-client": "https://github.com/NikolausStoll/ai-usage-observatory/releases/download/client-v0.3.1/ai-observatory-client-0.3.1.tgz",
     "better-sqlite3": "^12.11.1",
     "cheerio": "^1.2.0",
     "cors": "^2.8.6",

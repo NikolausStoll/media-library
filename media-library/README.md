@@ -16,6 +16,7 @@ Media Library brings a personal games, books, movies, and series backlog directl
 - Switch between grid/list layouts, density options, mobile-friendly swipe navigation, and dark mode.
 - Edit ratings, completion dates, platforms, formats, tags, and providers from item overlays.
 - Use optional AI recommendations for games, movies, and series. When no AI key is configured, the app still works with local fallback suggestions.
+- Optionally set `ai_observatory_url` and `ai_observatory_api_key` to report AI token usage to [AI Usage Observatory](https://github.com/NikolausStoll/ai-usage-observatory).
 - Use the built-in admin page to export/import user-owned library data, bulk-import games, and clear metadata caches.
 
 ## External Metadata

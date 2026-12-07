@@ -2,6 +2,8 @@ import { getAiClient, MODEL } from './aiService.js'
 import { getBookDraftSourceByIsbn } from './openLibraryService.js'
 import { compactDnbPayload, getDnbBookDraftByIsbn } from './dnbService.js'
 import { normalizeBookPublishedDate } from '../utils/bookDate.js'
+import { reportAiUsageToObservatory } from './aiObservatoryService.js'
+import { elapsedMsSince, openaiCallStart } from '../utils/openaiDuration.js'
 
 const WEB_SEARCH_MODEL = process.env.BOOK_PREP_WEB_SEARCH_MODEL ?? 'gpt-4o-mini'
 
@@ -596,23 +598,74 @@ function extractJsonObject(text) {
   return trimmed
 }
 
-async function runNormalPreparation(aiClient, source, payload) {
-  const response = await aiClient.chat.completions.create({
-    model: MODEL,
-    temperature: 0.2,
-    response_format: {
-      type: 'json_schema',
-      json_schema: {
-        name: 'book_metadata_draft',
-        strict: true,
-        schema: BOOK_PREP_SCHEMA,
-      },
+function reportBookPreparationUsage({
+  usageKind,
+  usage,
+  responseJson,
+  durationMs,
+  observatoryRequest,
+  reportedModel,
+  requestConfig,
+  isbn,
+  subjectLabel,
+}) {
+  reportAiUsageToObservatory({
+    usage,
+    responseJson,
+    meta: {
+      model: usageKind === 'book_prepare_web_search' ? WEB_SEARCH_MODEL : MODEL,
+      reportedModel,
+      usage_kind: usageKind,
+      durationMs,
+      observatory_request: observatoryRequest,
+      requestConfig,
+      subjectId: isbn ?? null,
+      subjectLabel,
+      metadata: { isbn: isbn ?? null },
     },
-    messages: [
-      { role: 'system', content: BOOK_PREP_SYSTEM },
-      { role: 'user', content: JSON.stringify(payload, null, 2) },
-    ],
   })
+}
+
+async function runNormalPreparation(aiClient, source, payload) {
+  const userContent = JSON.stringify(payload, null, 2)
+  const observatoryRequest = {
+    input: { system: BOOK_PREP_SYSTEM, user: userContent },
+    metadata: { isbn: source.isbn, method: 'normalization' },
+  }
+  const requestConfig = { temperature: 0.2, responseFormat: 'json_schema' }
+  const startedAt = openaiCallStart()
+
+  let response
+  try {
+    response = await aiClient.chat.completions.create({
+      model: MODEL,
+      temperature: 0.2,
+      response_format: {
+        type: 'json_schema',
+        json_schema: {
+          name: 'book_metadata_draft',
+          strict: true,
+          schema: BOOK_PREP_SCHEMA,
+        },
+      },
+      messages: [
+        { role: 'system', content: BOOK_PREP_SYSTEM },
+        { role: 'user', content: userContent },
+      ],
+    })
+  } catch (err) {
+    reportBookPreparationUsage({
+      usageKind: 'book_prepare_normalization',
+      usage: null,
+      responseJson: { error: err.message },
+      durationMs: elapsedMsSince(startedAt),
+      observatoryRequest,
+      requestConfig,
+      isbn: source.isbn,
+      subjectLabel: source.fallbackDraft?.title,
+    })
+    throw err
+  }
 
   const text = response?.choices?.[0]?.message?.content ?? ''
   logBookPreparation('llm-token-usage', {
@@ -621,6 +674,7 @@ async function runNormalPreparation(aiClient, source, payload) {
     usage: response?.usage ?? null,
   })
 
+  try {
   const parsed = JSON.parse(extractJsonObject(text))
   const cleaned = cleanDraft(parsed.draft, source.isbn)
   let draft = {
@@ -657,31 +711,88 @@ async function runNormalPreparation(aiClient, source, payload) {
     tokenUsage: response?.usage ?? null,
     dnbUsed: Boolean(source.dnbUsed),
   })
+  reportBookPreparationUsage({
+    usageKind: 'book_prepare_normalization',
+    usage: response?.usage ?? null,
+    responseJson: {
+      draft: result.draft,
+      confidence: result.confidence,
+      warnings: result.warnings,
+    },
+    durationMs: elapsedMsSince(startedAt),
+    observatoryRequest,
+    reportedModel: response?.model,
+    requestConfig,
+    isbn: source.isbn,
+    subjectLabel: result.draft?.title ?? source.fallbackDraft?.title,
+  })
   return result
+  } catch (err) {
+    reportBookPreparationUsage({
+      usageKind: 'book_prepare_normalization',
+      usage: response?.usage ?? null,
+      responseJson: { error: err.message },
+      durationMs: elapsedMsSince(startedAt),
+      observatoryRequest,
+      reportedModel: response?.model,
+      requestConfig,
+      isbn: source.isbn,
+      subjectLabel: source.fallbackDraft?.title,
+    })
+    throw err
+  }
 }
 
 async function runWebSearchPreparation(aiClient, source, payload) {
-  const response = await aiClient.responses.create({
-    model: WEB_SEARCH_MODEL,
-    instructions: BOOK_WEB_SEARCH_SYSTEM,
-    input: JSON.stringify(payload, null, 2),
+  const userContent = JSON.stringify(payload, null, 2)
+  const observatoryRequest = {
+    input: { instructions: BOOK_WEB_SEARCH_SYSTEM, user: userContent },
+    metadata: { isbn: source.isbn, method: 'web-search-fallback' },
+  }
+  const requestConfig = {
     temperature: 0.2,
-    tool_choice: 'required',
-    tools: [
-      {
-        type: 'web_search_preview',
-        search_context_size: 'low',
+    toolChoice: 'required',
+    tools: ['web_search_preview'],
+    responseFormat: 'json_schema',
+  }
+  const startedAt = openaiCallStart()
+
+  let response
+  try {
+    response = await aiClient.responses.create({
+      model: WEB_SEARCH_MODEL,
+      instructions: BOOK_WEB_SEARCH_SYSTEM,
+      input: userContent,
+      temperature: 0.2,
+      tool_choice: 'required',
+      tools: [
+        {
+          type: 'web_search_preview',
+          search_context_size: 'low',
+        },
+      ],
+      text: {
+        format: {
+          type: 'json_schema',
+          name: 'book_web_metadata_draft',
+          strict: true,
+          schema: BOOK_PREP_SCHEMA,
+        },
       },
-    ],
-    text: {
-      format: {
-        type: 'json_schema',
-        name: 'book_web_metadata_draft',
-        strict: true,
-        schema: BOOK_PREP_SCHEMA,
-      },
-    },
-  })
+    })
+  } catch (err) {
+    reportBookPreparationUsage({
+      usageKind: 'book_prepare_web_search',
+      usage: null,
+      responseJson: { error: err.message },
+      durationMs: elapsedMsSince(startedAt),
+      observatoryRequest,
+      requestConfig,
+      isbn: source.isbn,
+      subjectLabel: source.fallbackDraft?.title,
+    })
+    throw err
+  }
 
   const text = response?.output_text ?? ''
   const webSearchCallCount = countResponseWebSearchCalls(response)
@@ -735,6 +846,22 @@ async function runWebSearchPreparation(aiClient, source, payload) {
     tokenUsage: response?.usage ?? null,
     webSearchCallCount,
     dnbUsed: Boolean(source.dnbUsed),
+  })
+  reportBookPreparationUsage({
+    usageKind: 'book_prepare_web_search',
+    usage: response?.usage ?? null,
+    responseJson: {
+      draft: result.draft,
+      confidence: result.confidence,
+      warnings: result.warnings,
+      webSearchCallCount,
+    },
+    durationMs: elapsedMsSince(startedAt),
+    observatoryRequest,
+    reportedModel: response?.model,
+    requestConfig,
+    isbn: source.isbn,
+    subjectLabel: result.draft?.title ?? source.fallbackDraft?.title,
   })
   return result
 }

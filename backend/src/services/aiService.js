@@ -1,5 +1,7 @@
 import OpenAI from 'openai'
 import { getMovieContext, getSeriesContext, getGameContext } from './aiContext.js'
+import { reportAiUsageToObservatory } from './aiObservatoryService.js'
+import { elapsedMsSince, openaiCallStart } from '../utils/openaiDuration.js'
 
 export const MODEL = process.env.AI_MODEL ?? 'gpt-4o-mini'
 let cachedClient = null
@@ -264,6 +266,35 @@ function parseOpenAiResponse(text) {
   }
 }
 
+function usageKindForSuggestion(mediaType, mode) {
+  return `${mediaType}_${String(mode).replace(/-/g, '_')}`
+}
+
+function reportSuggestionUsage({
+  mediaType,
+  mode,
+  usage,
+  responseJson,
+  durationMs,
+  observatoryRequest,
+  reportedModel,
+  requestConfig,
+}) {
+  reportAiUsageToObservatory({
+    usage,
+    responseJson,
+    meta: {
+      model: MODEL,
+      reportedModel,
+      usage_kind: usageKindForSuggestion(mediaType, mode),
+      durationMs,
+      observatory_request: observatoryRequest,
+      requestConfig,
+      metadata: { mediaType, mode },
+    },
+  })
+}
+
 function fallbackFromContext(mediaType, contextData) {
   const pool = contextData?.poolItems ?? contextData?.poolTitles ?? []
   const first = Array.isArray(pool) ? pool[0] : null
@@ -312,6 +343,13 @@ export async function generateSuggestionFromParams(params) {
   console.log('[AI] Request – system:', systemContent)
   console.log('[AI] Request – user (JSON):', userContent)
 
+  const observatoryRequest = {
+    input: { system: systemContent, user: userContent },
+    metadata: { mediaType, mode },
+  }
+  const requestConfig = { temperature: 0.6 }
+  const startedAt = openaiCallStart()
+
   try {
     const response = await aiClient.chat.completions.create({
       model: MODEL,
@@ -327,15 +365,34 @@ export async function generateSuggestionFromParams(params) {
     const parsed = parseOpenAiResponse(text)
     const suggestion = parsed.suggestion ?? ''
     const suggestions = Array.isArray(parsed.suggestions) ? parsed.suggestions : (suggestion ? [suggestion] : [])
-
-    return {
+    const result = {
       message: parsed.message ?? text,
       suggestion,
       suggestions,
       reasoning: parsed.reasoning ?? parsed.detail ?? '',
     }
+    reportSuggestionUsage({
+      mediaType,
+      mode,
+      usage: response?.usage ?? null,
+      responseJson: result,
+      durationMs: elapsedMsSince(startedAt),
+      observatoryRequest,
+      reportedModel: response?.model,
+      requestConfig,
+    })
+    return result
   } catch (err) {
     console.error('AI service error:', err.message)
+    reportSuggestionUsage({
+      mediaType,
+      mode,
+      usage: null,
+      responseJson: { error: err.message },
+      durationMs: elapsedMsSince(startedAt),
+      observatoryRequest,
+      requestConfig,
+    })
     const fallback = fallbackFromContext(mediaType, contextData)
     return {
       ...fallback,
@@ -382,25 +439,54 @@ export async function generateSuggestion({ mediaType, activeTab, prompt, context
   if (!aiClient) {
     return fallbackSuggestion({ mediaType, activeTab, contextItems, prompt: prompt.trim(), contextSummary })
   }
+  const systemContent = 'You are a thoughtful media librarian. Use the available library context.'
+  const userContent = `Context:\n${contextSummary}\n\nQuestion: ${prompt.trim()}\n\nAnswer as JSON with keys { suggestion, reasoning, message }.`
+  const observatoryRequest = {
+    input: { system: systemContent, user: userContent },
+    metadata: { mediaType, activeTab, mode: 'legacy_suggestion' },
+  }
+  const requestConfig = { temperature: 0.6 }
+  const startedAt = openaiCallStart()
+
   try {
     const response = await aiClient.chat.completions.create({
       model: MODEL,
       temperature: 0.6,
       messages: [
-        { role: 'system', content: 'You are a thoughtful media librarian. Use the available library context.' },
-        { role: 'user', content: `Context:\n${contextSummary}\n\nQuestion: ${prompt.trim()}\n\nAnswer as JSON with keys { suggestion, reasoning, message }.` },
+        { role: 'system', content: systemContent },
+        { role: 'user', content: userContent },
       ],
     })
     const text = response?.choices?.[0]?.message?.content ?? ''
     const parsed = parseOpenAiResponse(text)
-    return {
+    const result = {
       message: parsed.message ?? text,
       suggestion: parsed.suggestion ?? parsed.title ?? parsed?.recommendation ?? '',
       reasoning: parsed.reasoning ?? parsed.detail ?? '',
       contextSummary,
     }
+    reportSuggestionUsage({
+      mediaType,
+      mode: 'legacy_suggestion',
+      usage: response?.usage ?? null,
+      responseJson: result,
+      durationMs: elapsedMsSince(startedAt),
+      observatoryRequest,
+      reportedModel: response?.model,
+      requestConfig,
+    })
+    return result
   } catch (err) {
     console.error('AI service error:', err.message)
+    reportSuggestionUsage({
+      mediaType,
+      mode: 'legacy_suggestion',
+      usage: null,
+      responseJson: { error: err.message },
+      durationMs: elapsedMsSince(startedAt),
+      observatoryRequest,
+      requestConfig,
+    })
     const fallback = fallbackSuggestion({ mediaType, activeTab, contextItems, prompt: prompt.trim(), contextSummary })
     return { ...fallback, message: `AI request failed (${err.message}); fallback: ${fallback.suggestion}` }
   }
