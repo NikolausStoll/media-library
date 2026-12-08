@@ -12,7 +12,7 @@ This is the source of truth for AI assistants working in this repository. Keep i
 - Local dev frontend: Vite on `localhost:5173`.
 - Local dev backend: `npm run dev:backend`, should use `PORT=8099` because `vite.config.js` proxies `/api` to `http://localhost:8099`.
 - Container/Home Assistant backend: defaults to `PORT=8099`, `DB_PATH=/data/backend.db`, `STATIC_DIR=/app/public`.
-- Current package/add-on version: `1.27.10`.
+- Current package/add-on version: `1.27.11`.
 
 ## High-Level Features
 
@@ -21,7 +21,7 @@ This is the source of truth for AI assistants working in this repository. Keep i
 - Movies: TMDB metadata, DE/EN data handling, German release/certification/provider data, videos/trailers, watchlist queue.
 - Series: TMDB metadata plus episode list cache, per-episode watched progress, progress summary, season bulk toggles.
 - Shared: separate Next queues per media type, user ratings, completion dates, `lastTouched`, search/filter/sort, grid/list/density settings, dark mode.
-- AI assistant: available for games, movies, and series; supports `whats-next` and `new-recommendation`; falls back locally when `AI_API_KEY` is missing. **Currently under review — the sidebar button is commented out in `GameFilters.vue`, `MovieList.vue`, and `SeriesList.vue`; all backend routes and the `AiAssistant.vue` component remain in place.** When `AI_OBSERVATORY_URL` and `AI_OBSERVATORY_API_KEY` are set, recommendation and book-prepare OpenAI calls dual-write fire-and-forget events via `@nikolausstoll/ai-observatory-client` (`backend/src/services/aiObservatoryService.js`). Missing config is a no-op; Observatory failures never block app flows. There is no local `ai_token_usage` table and no historical backfill.
+- AI assistant: available for games, movies, and series; supports `whats-next` and `new-recommendation`; falls back locally when `AI_API_KEY` is missing. **Currently under review — the sidebar button is commented out in `GameFilters.vue`, `MovieList.vue`, and `SeriesList.vue`; all backend routes and the `AiAssistant.vue` component remain in place.** When `AI_OBSERVATORY_URL` and `AI_OBSERVATORY_API_KEY` are set, recommendation and book-prepare OpenAI calls dual-write fire-and-forget events via `@nikolausstoll/ai-observatory-client` ≥ 0.4.0 (`backend/src/services/aiObservatoryService.js`). Events map cache reads/writes (`cachedInputTokens` / `cacheWriteTokens`) and book web-search prepare reports `webSearchCalls` from Responses `web_search_call` items. Missing config is a no-op; Observatory failures never block app flows. There is no local `ai_token_usage` table and no historical backfill.
 - Admin page: JSON export/import of user-owned library state, HLTB/TMDB cache clearing, bulk game import.
 
 ## Important Commands
@@ -339,7 +339,7 @@ Request:
 
 AI currently does not support book recommendations in the UI. Book metadata preparation is implemented separately via `/api/books/prepare`: it answers "prepare editable fields for this ISBN", while future book recommendations should answer "what should I read next".
 
-Recommendation and book-prepare OpenAI calls report to AI Usage Observatory when configured (`backend/src/services/aiObservatoryService.js`). usage_kind maps to feature/operation, with `promptId`/`promptVersion` from `backend/src/constants/promptRegistry.js`. Book events use ISBN as `subjectId` and the draft title as `subjectLabel`.
+Recommendation and book-prepare OpenAI calls report to AI Usage Observatory when configured (`backend/src/services/aiObservatoryService.js`). usage_kind maps to feature/operation, with `promptId`/`promptVersion` from `backend/src/constants/promptRegistry.js`. Book events use ISBN as `subjectId` and the draft title as `subjectLabel`. Usage mapping includes OpenAI cache-write tokens and, for the web-search prepare path, the count of `web_search_call` output items as `webSearchCalls`.
 
 ### Admin: `/api/admin`
 

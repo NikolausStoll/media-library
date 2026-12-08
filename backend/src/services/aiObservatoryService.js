@@ -187,6 +187,8 @@ function resolveTotalTokens(usage) {
 }
 
 /**
+ * Cache reads. Chat Completions: prompt_tokens_details.cached_tokens;
+ * Responses API: input_tokens_details.cached_tokens.
  * @param {object|null|undefined} usage
  * @returns {number|null}
  */
@@ -204,6 +206,35 @@ function resolveCachedInputTokens(usage) {
     responsesDetails.cached_tokens != null
   ) {
     return Number(responsesDetails.cached_tokens)
+  }
+  return null
+}
+
+/**
+ * Cache writes (subset of inputTokens). Chat Completions:
+ * prompt_tokens_details.cache_write_tokens; Responses API:
+ * input_tokens_details.cache_write_tokens.
+ * @param {object|null|undefined} usage
+ * @returns {number|null}
+ */
+function resolveCacheWriteTokens(usage) {
+  if (!usage || typeof usage !== 'object') return null
+  if (usage.cacheWriteTokens != null) return Number(usage.cacheWriteTokens)
+  const chatDetails = usage.prompt_tokens_details
+  if (
+    chatDetails != null &&
+    typeof chatDetails === 'object' &&
+    chatDetails.cache_write_tokens != null
+  ) {
+    return Number(chatDetails.cache_write_tokens)
+  }
+  const responsesDetails = usage.input_tokens_details
+  if (
+    responsesDetails != null &&
+    typeof responsesDetails === 'object' &&
+    responsesDetails.cache_write_tokens != null
+  ) {
+    return Number(responsesDetails.cache_write_tokens)
   }
   return null
 }
@@ -230,6 +261,23 @@ function resolveReasoningTokens(usage) {
     responsesDetails.reasoning_tokens != null
   ) {
     return Number(responsesDetails.reasoning_tokens)
+  }
+  return null
+}
+
+/**
+ * Prefer explicit meta.webSearchCalls (counted from Responses `output`
+ * `web_search_call` items). Fall back to usage.webSearchCalls when present.
+ * @param {object|null|undefined} usage
+ * @param {{ webSearchCalls?: number|null }} [meta]
+ * @returns {number|null}
+ */
+function resolveWebSearchCalls(usage, meta = {}) {
+  if (meta.webSearchCalls != null && Number.isFinite(Number(meta.webSearchCalls))) {
+    return Number(meta.webSearchCalls)
+  }
+  if (usage && typeof usage === 'object' && usage.webSearchCalls != null) {
+    return Number(usage.webSearchCalls)
   }
   return null
 }
@@ -276,6 +324,7 @@ export function resolveObservatorySubject(meta = {}) {
  *   observatory_request?: unknown,
  *   requestConfig?: Record<string, unknown>|null,
  *   durationMs?: number|null,
+ *   webSearchCalls?: number|null,
  *   subjectId?: string|null,
  *   subjectLabel?: string|null,
  *   metadata?: Record<string, unknown>|null,
@@ -329,14 +378,18 @@ export function buildObservatoryEvent({ usage, responseJson, meta = {} }) {
   const event = buildEvent(partial)
   event.operationId = `${feature}:${subjectPart}:${operation}:${event.eventId}`
 
-  if (usage) {
+  if (usage || resolveWebSearchCalls(usage, meta) != null) {
     event.usage = {
       inputTokens: resolveInputTokens(usage),
       outputTokens: resolveOutputTokens(usage),
       totalTokens: resolveTotalTokens(usage),
       cachedInputTokens: resolveCachedInputTokens(usage),
+      cacheWriteTokens: resolveCacheWriteTokens(usage),
       reasoningTokens: resolveReasoningTokens(usage),
-      rawUsage: /** @type {Record<string, unknown>} */ (usage),
+      webSearchCalls: resolveWebSearchCalls(usage, meta),
+      rawUsage: usage && typeof usage === 'object'
+        ? /** @type {Record<string, unknown>} */ (usage)
+        : undefined,
     }
   }
 
@@ -406,6 +459,7 @@ export async function postObservatoryEvent(event) {
  *   observatory_request?: unknown,
  *   requestConfig?: Record<string, unknown>|null,
  *   durationMs?: number|null,
+ *   webSearchCalls?: number|null,
  *   subjectId?: string|null,
  *   subjectLabel?: string|null,
  *   metadata?: Record<string, unknown>|null,

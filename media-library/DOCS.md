@@ -72,7 +72,7 @@ Default: `gpt-4o-mini`
 
 Optional dual-write of live OpenAI usage to [AI Usage Observatory](https://github.com/NikolausStoll/ai-usage-observatory).
 
-Mapped to `AI_OBSERVATORY_URL` and `AI_OBSERVATORY_API_KEY`. Leave empty to disable. Failures never block recommendations or book preparation. There is no historical backfill: Media Library has no local token-usage table, so only new AI calls are reported.
+Mapped to `AI_OBSERVATORY_URL` and `AI_OBSERVATORY_API_KEY`. Leave empty to disable. Failures never block recommendations or book preparation. There is no historical backfill: Media Library has no local token-usage table, so only new AI calls are reported. Events include token usage plus `cacheWriteTokens` (prompt-cache writes) and, for book web-search prepare, `webSearchCalls` (count of OpenAI `web_search_call` items) so Observatory can price those dimensions.
 
 ### Book cover image options
 

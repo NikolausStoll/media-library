@@ -74,20 +74,25 @@ describe('aiObservatoryService', () => {
       outputTokens: 5,
       totalTokens: 15,
       cachedInputTokens: null,
+      cacheWriteTokens: null,
       reasoningTokens: null,
+      webSearchCalls: null,
       rawUsage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
     })
     assert.deepEqual(event.response, { output: { suggestion: 'Inception' } })
   })
 
-  it('buildObservatoryEvent maps Responses API usage and book subject', async () => {
+  it('buildObservatoryEvent maps Responses API usage, cache writes, and web search calls', async () => {
     process.env.NODE_ENV = 'test'
     const { buildObservatoryEvent } = await import('../src/services/aiObservatoryService.js')
     const openaiUsage = {
       input_tokens: 2006,
       output_tokens: 300,
       total_tokens: 2306,
-      input_tokens_details: { cached_tokens: 1920 },
+      input_tokens_details: {
+        cached_tokens: 1920,
+        cache_write_tokens: 1261,
+      },
       output_tokens_details: { reasoning_tokens: 50 },
     }
     const event = buildObservatoryEvent({
@@ -100,6 +105,7 @@ describe('aiObservatoryService', () => {
         subjectId: '9780441172719',
         subjectLabel: 'Dune',
         metadata: { isbn: '9780441172719' },
+        webSearchCalls: 2,
       },
     })
 
@@ -114,11 +120,36 @@ describe('aiObservatoryService', () => {
       outputTokens: 300,
       totalTokens: 2306,
       cachedInputTokens: 1920,
+      cacheWriteTokens: 1261,
       reasoningTokens: 50,
+      webSearchCalls: 2,
       rawUsage: openaiUsage,
     })
     assert.deepEqual(event.metadata, { isbn: '9780441172719' })
     assert.match(event.operationId, /^book-preparation:9780441172719:web-search-fallback:[0-9a-f-]{36}$/i)
+  })
+
+  it('buildObservatoryEvent maps Chat Completions cache_write_tokens', async () => {
+    process.env.NODE_ENV = 'test'
+    const { buildObservatoryEvent } = await import('../src/services/aiObservatoryService.js')
+    const openaiUsage = {
+      prompt_tokens: 1500,
+      completion_tokens: 40,
+      total_tokens: 1540,
+      prompt_tokens_details: {
+        cached_tokens: 100,
+        cache_write_tokens: 800,
+      },
+    }
+    const event = buildObservatoryEvent({
+      usage: openaiUsage,
+      responseJson: { suggestion: 'Hades' },
+      meta: { model: 'gpt-4o-mini', usage_kind: 'game_whats_next' },
+    })
+
+    assert.equal(event.usage.cachedInputTokens, 100)
+    assert.equal(event.usage.cacheWriteTokens, 800)
+    assert.equal(event.usage.webSearchCalls, null)
   })
 
   it('buildObservatoryEvent sets error status from response.error', async () => {

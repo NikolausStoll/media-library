@@ -608,6 +608,7 @@ function reportBookPreparationUsage({
   requestConfig,
   isbn,
   subjectLabel,
+  webSearchCalls = null,
 }) {
   reportAiUsageToObservatory({
     usage,
@@ -619,6 +620,7 @@ function reportBookPreparationUsage({
       durationMs,
       observatory_request: observatoryRequest,
       requestConfig,
+      webSearchCalls,
       subjectId: isbn ?? null,
       subjectLabel,
       metadata: { isbn: isbn ?? null },
@@ -862,6 +864,7 @@ async function runWebSearchPreparation(aiClient, source, payload) {
     requestConfig,
     isbn: source.isbn,
     subjectLabel: result.draft?.title ?? source.fallbackDraft?.title,
+    webSearchCalls: webSearchCallCount,
   })
   return result
 }
